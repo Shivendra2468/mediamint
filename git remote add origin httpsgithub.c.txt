@@ -1,0 +1,2 @@
+git remote add origin https://github.com/Shivendra2468/mediamint.git
+git push -u origin main

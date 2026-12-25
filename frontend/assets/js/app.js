@@ -7,7 +7,10 @@
  *   4. Single-pass failover, retry suggestions, and copy-link guidance if cloud IPs are blocked
  */
 
-const API_BASE_URL = "https://mediamint-1jvw.onrender.com";
+// Optional local/tunnel backend URL (e.g. Cloudflare Tunnel or ngrok).
+// When set, requests go here instead of the default Render backend.
+const LOCAL_TUNNEL_URL = "";
+const API_BASE_URL = LOCAL_TUNNEL_URL.trim().replace(/\/+$/, "") || "https://mediamint-1jvw.onrender.com";
 
 // Optional fallback downloader API layer.
 // Set ENABLE_FALLBACK_APIS to false to use only API_BASE_URL.
