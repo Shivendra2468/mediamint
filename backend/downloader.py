@@ -34,6 +34,7 @@ import logging
 import os
 import re
 import shutil
+import tempfile
 import threading
 import time
 import uuid
@@ -744,21 +745,55 @@ def _pick_thumbnail(info: dict[str, Any]) -> str | None:
 
 
 DEFAULT_COOKIES_FILE = Path("/etc/secrets/cookies.txt")
+WRITABLE_COOKIES_FILE = Path(tempfile.gettempdir()) / "mediamint_cookies.txt"
+_cookies_lock = threading.Lock()
+_last_cookies_sig: tuple[str, int, int] | None = None
+
+
+def _ensure_writable_cookies_copy(source: Path) -> str | None:
+    """Copy a cookies file to a writable temp path using shutil.copyfile."""
+    global _last_cookies_sig
+    try:
+        resolved_source = source.resolve()
+        resolved_dest = WRITABLE_COOKIES_FILE.resolve()
+        if resolved_source == resolved_dest:
+            return str(resolved_dest)
+
+        stat = resolved_source.stat()
+        sig = (str(resolved_source), stat.st_mtime_ns, stat.st_size)
+
+        with _cookies_lock:
+            if _last_cookies_sig != sig or not WRITABLE_COOKIES_FILE.is_file():
+                WRITABLE_COOKIES_FILE.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(resolved_source, WRITABLE_COOKIES_FILE)
+                try:
+                    os.chmod(WRITABLE_COOKIES_FILE, 0o600)
+                except OSError:
+                    pass
+                _last_cookies_sig = sig
+        return str(WRITABLE_COOKIES_FILE)
+    except OSError as exc:
+        logger.warning("Could not copy cookies file %s to %s: %s", source, WRITABLE_COOKIES_FILE, exc)
+        return None
 
 
 def _resolve_cookies_file() -> str | None:
-    """Return a valid yt-dlp cookies file path from env or Render secret default."""
+    """Return a writable yt-dlp cookies file copy from env or Render secret default."""
     env_path = os.getenv("MEDIAMINT_YTDLP_COOKIES_FILE", "").strip()
+    source: Path | None = None
     if env_path:
         candidate = Path(env_path).expanduser()
         if candidate.is_file():
-            return str(candidate)
-        logger.warning("MEDIAMINT_YTDLP_COOKIES_FILE does not exist or is not a file: %s", env_path)
-        return None
+            source = candidate
+        else:
+            logger.warning("MEDIAMINT_YTDLP_COOKIES_FILE does not exist or is not a file: %s", env_path)
+            return None
+    elif DEFAULT_COOKIES_FILE.is_file():
+        source = DEFAULT_COOKIES_FILE
 
-    if DEFAULT_COOKIES_FILE.is_file():
-        return str(DEFAULT_COOKIES_FILE)
-    return None
+    if source is None:
+        return None
+    return _ensure_writable_cookies_copy(source)
 
 
 def _base_ydl_opts() -> dict[str, Any]:
