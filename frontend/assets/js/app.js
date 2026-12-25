@@ -7,7 +7,7 @@
  *   4. Clear handling of invalid links, missing ffmpeg, and network timeouts
  */
 
-const API_BASE_URL = "http://127.0.0.1:8000";
+const API_BASE_URL = "https://mediamint-1jvw.onrender.com";
 
 const INFO_TIMEOUT_MS = 25000;
 const DOWNLOAD_START_TIMEOUT_MS = 15000;
