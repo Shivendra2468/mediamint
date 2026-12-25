@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>MediaMint - YouTube Video &amp; Shorts Downloader</title>
+    <meta
+      name="description"
+      content="MediaMint is a fast, clean, ad-free YouTube Video and Shorts downloader. Preview thumbnails and metadata, choose MP4 up to 1080p or MP3 audio, and download directly in your browser."
+    />
+    <meta name="robots" content="index, follow" />
+    <meta name="theme-color" content="#0B0F14" />
+
+    <!-- Favicon -->
+    <link rel="icon" type="image/png" href="assets/images/logo.png" />
+    <link rel="apple-touch-icon" href="assets/images/logo.png" />
+
+    <!-- TODO: Replace https://your-domain.example/ with your real production URL -->
+    <link rel="canonical" href="https://your-domain.example/" />
+
+    <!-- Open Graph / Social Preview -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="MediaMint" />
+    <meta property="og:title" content="MediaMint - YouTube Video &amp; Shorts Downloader" />
+    <meta
+      property="og:description"
+      content="Fast, clean, ad-free YouTube Video and Shorts downloader. Preview metadata and save MP4 up to 1080p or MP3 audio directly in your browser."
+    />
+    <meta property="og:url" content="https://your-domain.example/" />
+    <meta property="og:image" content="https://your-domain.example/assets/images/logo.png" />
+    <meta property="og:image:alt" content="MediaMint logo" />
+
+    <!-- Twitter Card -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="MediaMint - YouTube Video &amp; Shorts Downloader" />
+    <meta
+      name="twitter:description"
+      content="Fast, clean, ad-free YouTube Video and Shorts downloader for MP4 and MP3."
+    />
+    <meta name="twitter:image" content="https://your-domain.example/assets/images/logo.png" />
+
+    <!-- Structured Data (replace https://your-domain.example/ with your production URL) -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "name": "MediaMint",
+            "url": "https://your-domain.example/",
+            "description": "Fast, clean, ad-free YouTube Video and Shorts downloader web app."
+          },
+          {
+            "@type": "SoftwareApplication",
+            "name": "MediaMint",
+            "url": "https://your-domain.example/",
+            "applicationCategory": "MultimediaApplication",
+            "operatingSystem": "Web Browser",
+            "description": "Download authorized YouTube Videos and Shorts in MP4 (1080p, 720p, 480p, 360p) or MP3 (320kbps, 128kbps) with a clean, ad-free interface.",
+            "image": "https://your-domain.example/assets/images/logo.png",
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "USD"
+            }
+          }
+        ]
+      }
+    </script>
+
+    <!-- Google Fonts (with graceful system fallbacks) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+
+    <!-- Tailwind CSS (CDN) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+      tailwind.config = {
+        darkMode: "class",
+        theme: {
+          extend: {
+            colors: {
+              charcoal: "#0B0F14",
+              surface: "#111820",
+              mint: {
+                DEFAULT: "#10B981",
+                bright: "#34D399",
+                deep: "#059669",
+              },
+              cyanGlow: {
+                DEFAULT: "#06B6D4",
+                bright: "#22D3EE",
+              },
+            },
+            fontFamily: {
+              sans: [
+                '"Plus Jakarta Sans"',
+                "system-ui",
+                "-apple-system",
+                '"Segoe UI"',
+                "Roboto",
+                "sans-serif",
+              ],
+              mono: [
+                '"JetBrains Mono"',
+                "ui-monospace",
+                "SFMono-Regular",
+                "Menlo",
+                "monospace",
+              ],
+            },
+          },
+        },
+      };
+    </script>
+
+    <link rel="stylesheet" href="assets/css/style.css" />
+    <script src="assets/js/app.js" defer></script>
+  </head>
+
+  <body class="bg-[#0B0F14] text-slate-100 font-sans antialiased selection:bg-emerald-500/30 selection:text-emerald-200 overflow-x-hidden">
+    <!-- Ambient background glow layer -->
+    <div class="ambient-bg" aria-hidden="true">
+      <div class="orb orb-mint"></div>
+      <div class="orb orb-cyan"></div>
+      <div class="orb orb-center"></div>
+      <div class="grid-overlay"></div>
+    </div>
+
+    <!-- Floating Top Navbar -->
+    <header class="fixed inset-x-0 top-0 z-40 px-4 sm:px-6 pt-4 pointer-events-none">
+      <nav
+        aria-label="Primary"
+        class="pointer-events-auto mx-auto flex max-w-5xl items-center justify-between gap-3 rounded-2xl glass-nav px-3.5 py-2.5 sm:px-5 sm:py-3"
+      >
+        <!-- Brand -->
+        <a
+          href="#"
+          class="group flex items-center gap-2.5 sm:gap-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/70 rounded-xl pr-1"
+          aria-label="MediaMint Home"
+        >
+          <span class="logo-frame relative flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl overflow-hidden">
+            <img
+              id="brand-logo-img"
+              src="assets/images/logo.png"
+              alt="MediaMint logo"
+              class="hidden h-full w-full object-cover"
+              onload="this.classList.remove('hidden'); this.nextElementSibling.classList.add('hidden');"
+              onerror="this.classList.add('hidden'); this.nextElementSibling.classList.remove('hidden');"
+            />
+            <!-- Graceful fallback inline SVG matching the MediaMint leaf + download mark -->
+            <span
+              id="brand-logo-fallback"
+              class="flex h-full w-full items-center justify-center"
+              aria-hidden="true"
+            >
+              <svg viewBox="0 0 40 40" class="h-6 w-6" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                  <linearGradient id="mm-leaf" x1="6" y1="34" x2="34" y2="6" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#06B6D4" />
+                    <stop offset="100%" stop-color="#10B981" />
+                  </linearGradient>
+                </defs>
+                <path
+                  d="M11 31C11 31 9.5 18 19 10.5C25.2 5.6 32 7 32 7C32 7 33.4 16.5 26 24C21.2 28.9 15 29.8 11 31Z"
+                  fill="url(#mm-leaf)"
+                  fill-opacity="0.28"
+                  stroke="url(#mm-leaf)"
+                  stroke-width="2"
+                  stroke-linejoin="round"
+                />
+                <path
+                  d="M21 12.5V22.5M21 22.5L16.8 18.4M21 22.5L25.2 18.4"
+                  stroke="#ECFEFF"
+                  stroke-width="2.2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+                <path
+                  d="M8.5 33.5C11.5 29.8 15 26.2 18 24"
+                  stroke="#34D399"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                />
+              </svg>
+            </span>
+          </span>
+
+          <span class="text-lg sm:text-xl font-extrabold tracking-tight leading-none">
+            <span class="text-white">Media</span><span class="brand-gradient-text">Mint</span>
+          </span>
+        </a>
+
+        <!-- Shorts & Video Pill -->
+        <div class="inline-flex shrink-0 items-center gap-2 rounded-full border border-emerald-400/25 bg-emerald-500/10 px-3 py-1.5 sm:px-3.5 text-[11px] sm:text-xs font-semibold tracking-wide text-emerald-300 shadow-[0_0_20px_-6px_rgba(16,185,129,0.55)]">
+          <span class="relative flex h-2 w-2" aria-hidden="true">
+            <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-70"></span>
+            <span class="relative inline-flex h-2 w-2 rounded-full bg-gradient-to-tr from-emerald-400 to-cyan-300"></span>
+          </span>
+          <span>Shorts &amp; Video</span>
+        </div>
+      </nav>
+    </header>
+
+    <!-- Main Content -->
+    <main class="relative z-10 flex min-h-screen flex-col">
+      <div class="mx-auto flex w-full max-w-4xl flex-1 flex-col items-center px-4 sm:px-6 pt-28 sm:pt-36 pb-16">
+        <!-- Hero Section -->
+        <section class="w-full text-center animate-fade-up" aria-labelledby="hero-title">
+          <div class="mx-auto mb-5 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3.5 py-1 text-xs font-medium text-slate-300 backdrop-blur-md">
+            <svg class="h-3.5 w-3.5 text-cyan-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3l1.9 5.8h6.1l-4.9 3.6 1.9 5.8L12 14.6l-5 3.6 1.9-5.8L4 8.8h6.1z" />
+            </svg>
+            <span>Ultra-clean · Ad-free · Instant format picker</span>
+          </div>
+
+          <h1
+            id="hero-title"
+            class="mx-auto max-w-2xl text-4xl sm:text-5xl md:text-[3.6rem] font-extrabold tracking-tight text-white leading-[1.08]"
+          >
+            Save Videos &amp; Shorts
+            <span class="block brand-gradient-text pb-1">in crystal quality.</span>
+          </h1>
+
+          <p class="mx-auto mt-4 max-w-2xl text-sm sm:text-base md:text-lg text-slate-400 leading-relaxed text-balance">
+            Paste any YouTube Video or Shorts link to preview metadata and pick your preferred MP4 resolution or MP3 bitrate — no pop-ups, no clutter.
+          </p>
+
+          <!-- URL Input Form -->
+          <form
+            id="fetch-form"
+            class="mx-auto mt-8 sm:mt-10 w-full max-w-3xl text-left"
+            novalidate
+          >
+            <label for="media-url" class="sr-only">YouTube Video or Shorts URL</label>
+            <div class="url-bar glass-panel flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-2 rounded-2xl p-2 sm:p-2.5 transition-all duration-300">
+              <!-- Input Field Wrapper -->
+              <div class="relative flex flex-1 items-center gap-2.5 min-w-0 pl-2 sm:pl-3">
+                <svg
+                  class="h-5 w-5 shrink-0 text-emerald-400/80"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.9"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                  <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+                </svg>
+
+                <input
+                  id="media-url"
+                  name="url"
+                  type="url"
+                  inputmode="url"
+                  autocomplete="off"
+                  spellcheck="false"
+                  placeholder="Paste YouTube Video or Shorts URL..."
+                  class="w-full min-w-0 bg-transparent py-2.5 sm:py-3 text-sm sm:text-base text-white placeholder-slate-500 focus:outline-none"
+                />
+
+                <!-- Clear button (shown when input has text) -->
+                <button
+                  id="clear-url-btn"
+                  type="button"
+                  title="Clear URL"
+                  aria-label="Clear URL"
+                  class="hidden shrink-0 rounded-lg p-1.5 text-slate-400 transition hover:bg-white/10 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70"
+                >
+                  <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M18 6 6 18M6 6l12 12" />
+                  </svg>
+                </button>
+              </div>
+
+              <!-- Action Buttons -->
+              <div class="flex items-center gap-2 shrink-0">
+                <button
+                  id="paste-btn"
+                  type="button"
+                  class="btn-secondary flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold text-slate-200 transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70"
+                >
+                  <svg class="h-4 w-4 text-cyan-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect width="8" height="4" x="8" y="2" rx="1" ry="1" />
+                    <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+                  </svg>
+                  <span>Paste</span>
+                </button>
+
+                <button
+                  id="fetch-btn"
+                  type="submit"
+                  class="btn-primary flex-[1.4] sm:flex-initial inline-flex items-center justify-center gap-2 rounded-xl px-6 py-3 text-sm font-bold text-[#05110D] transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B0F14] disabled:cursor-not-allowed disabled:opacity-65"
+                >
+                  <span id="fetch-spinner" class="hidden spinner-dark" aria-hidden="true"></span>
+                  <svg id="fetch-icon" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="11" cy="11" r="7" />
+                    <path d="m20 20-3.5-3.5" />
+                  </svg>
+                  <span id="fetch-label">Fetch</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Inline hint & validation message -->
+            <div class="mt-3 flex flex-wrap items-center justify-between gap-2 px-2 text-xs">
+              <p class="text-slate-500">
+                Supports <span class="text-slate-400">youtube.com</span>, <span class="text-slate-400">youtu.be</span> &amp; <span class="text-slate-400">Shorts</span>
+              </p>
+              <p id="inline-error" class="hidden text-rose-400 font-medium" role="alert"></p>
+            </div>
+          </form>
+        </section>
+
+        <!-- Loading Skeleton (shown during fetch) -->
+        <section
+          id="loading-skeleton"
+          class="hidden mt-8 w-full max-w-3xl glass-panel rounded-3xl p-5 sm:p-6"
+          aria-live="polite"
+          aria-label="Loading media preview"
+        >
+          <div class="flex flex-col sm:flex-row gap-5">
+            <div class="skeleton h-44 sm:h-36 sm:w-64 shrink-0 rounded-2xl"></div>
+            <div class="flex flex-1 flex-col justify-between gap-3 py-1">
+              <div class="space-y-2.5">
+                <div class="skeleton h-5 w-11/12 rounded-lg"></div>
+                <div class="skeleton h-5 w-3/4 rounded-lg"></div>
+              </div>
+              <div class="flex items-center gap-3">
+                <div class="skeleton h-4 w-32 rounded-md"></div>
+                <div class="skeleton h-4 w-16 rounded-md"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Preview & Format Selector Card (hidden until fetched) -->
+        <section
+          id="preview-section"
+          class="hidden mt-8 w-full max-w-3xl glass-panel rounded-3xl p-5 sm:p-7 card-glow"
+          aria-labelledby="preview-title"
+        >
+          <!-- Media Preview Row -->
+          <div class="flex flex-col md:flex-row gap-5 sm:gap-6 pb-6 border-b border-white/[0.08]">
+            <!-- Thumbnail Wrapper -->
+            <div
+              id="thumb-wrapper"
+              class="relative aspect-video w-full md:w-72 shrink-0 overflow-hidden rounded-2xl border border-white/10 bg-slate-900/90 shadow-lg"
+            >
+              <img
+                id="preview-thumb-backdrop"
+                src=""
+                alt=""
+                aria-hidden="true"
+                class="hidden absolute inset-0 h-full w-full scale-110 object-cover opacity-35 blur-xl"
+              />
+              <img
+                id="preview-thumbnail"
+                src=""
+                alt="Video thumbnail"
+                class="relative z-10 h-full w-full object-cover transition-transform duration-500 hover:scale-[1.03]"
+              />
+              <span
+                id="preview-type-badge"
+                class="absolute left-2.5 top-2.5 z-20 inline-flex items-center gap-1 rounded-md border border-white/15 bg-black/65 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300 backdrop-blur-md"
+              >
+                Video
+              </span>
+              <span
+                id="preview-duration-badge"
+                class="absolute bottom-2.5 right-2.5 z-20 rounded-md border border-white/10 bg-black/75 px-2 py-0.5 font-mono text-xs font-medium text-white backdrop-blur-md tabular-nums"
+              >
+                0:00
+              </span>
+            </div>
+
+            <!-- Metadata -->
+            <div class="flex flex-1 min-w-0 flex-col justify-between gap-4">
+              <div>
+                <div class="flex items-start justify-between gap-3">
+                  <h2
+                    id="preview-title"
+                    class="text-lg sm:text-xl font-bold leading-snug text-white line-clamp-2"
+                  ></h2>
+                  <button
+                    id="reset-preview-btn"
+                    type="button"
+                    title="Clear preview"
+                    aria-label="Clear preview"
+                    class="shrink-0 rounded-lg border border-white/10 bg-white/[0.04] p-1.5 text-slate-400 transition hover:border-white/20 hover:bg-white/10 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70"
+                  >
+                    <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M18 6 6 18M6 6l12 12" />
+                    </svg>
+                  </button>
+                </div>
+
+                <div class="mt-3.5 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-slate-300">
+                  <span class="inline-flex items-center gap-1.5 min-w-0">
+                    <svg class="h-4 w-4 shrink-0 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M20 21a8 8 0 0 0-16 0" />
+                      <circle cx="12" cy="8" r="4" />
+                    </svg>
+                    <span id="preview-channel" class="truncate font-medium"></span>
+                  </span>
+
+                  <span class="inline-flex items-center gap-1.5 text-slate-400">
+                    <svg class="h-4 w-4 shrink-0 text-cyan-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <circle cx="12" cy="12" r="9" />
+                      <path d="M12 7v5l3 2" />
+                    </svg>
+                    <span id="preview-duration" class="font-mono text-xs sm:text-sm tabular-nums"></span>
+                  </span>
+                </div>
+              </div>
+
+              <p class="inline-flex items-center gap-2 text-xs text-slate-400">
+                <span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
+                <span>Ready to download — choose a format below.</span>
+              </p>
+            </div>
+          </div>
+
+          <!-- Format Selector -->
+          <div class="pt-6">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <h3 class="text-sm font-semibold text-white">Select Format</h3>
+                <p class="text-xs text-slate-400 mt-0.5">Estimated file sizes appear when reported by the source.</p>
+              </div>
+
+              <!-- Segmented Tabs -->
+              <div
+                role="tablist"
+                aria-label="Format type"
+                class="tab-track relative grid grid-cols-2 rounded-xl border border-white/10 bg-[#080C10]/80 p-1 w-full sm:w-56"
+              >
+                <span id="tab-indicator" class="tab-indicator" aria-hidden="true"></span>
+                <button
+                  id="tab-video"
+                  type="button"
+                  role="tab"
+                  aria-selected="true"
+                  aria-controls="panel-video"
+                  data-tab="video"
+                  class="tab-btn relative z-10 inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs sm:text-sm font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/70"
+                >
+                  <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect width="14" height="12" x="2" y="6" rx="2" />
+                    <path d="m16 10 6-3v10l-6-3z" />
+                  </svg>
+                  <span>Video</span>
+                </button>
+                <button
+                  id="tab-audio"
+                  type="button"
+                  role="tab"
+                  aria-selected="false"
+                  aria-controls="panel-audio"
+                  data-tab="audio"
+                  class="tab-btn relative z-10 inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs sm:text-sm font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70"
+                >
+                  <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M9 18V5l12-2v13" />
+                    <circle cx="6" cy="18" r="3" />
+                    <circle cx="18" cy="16" r="3" />
+                  </svg>
+                  <span>Audio</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Video Formats Panel -->
+            <div
+              id="panel-video"
+              role="tabpanel"
+              aria-labelledby="tab-video"
+              class="mt-4"
+            >
+              <div
+                id="video-options"
+                role="radiogroup"
+                aria-label="Video quality options"
+                class="grid grid-cols-2 sm:grid-cols-4 gap-3"
+              ></div>
+            </div>
+
+            <!-- Audio Formats Panel -->
+            <div
+              id="panel-audio"
+              role="tabpanel"
+              aria-labelledby="tab-audio"
+              class="hidden mt-4"
+            >
+              <div
+                id="audio-options"
+                role="radiogroup"
+                aria-label="Audio quality options"
+                class="grid grid-cols-1 sm:grid-cols-2 gap-3"
+              ></div>
+            </div>
+          </div>
+
+          <!-- Download Action & Animated Progress Bar -->
+          <div class="mt-6 pt-5 border-t border-white/[0.08]">
+            <button
+              id="download-btn"
+              type="button"
+              class="btn-primary w-full inline-flex items-center justify-center gap-2.5 rounded-2xl px-6 py-3.5 sm:py-4 text-sm sm:text-base font-bold text-[#05110D] transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B0F14] disabled:cursor-not-allowed disabled:opacity-65"
+            >
+              <svg id="download-icon" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3v12" />
+                <path d="m7 10 5 5 5-5" />
+                <path d="M5 21h14" />
+              </svg>
+              <span id="download-spinner" class="hidden spinner-dark" aria-hidden="true"></span>
+              <span id="download-label">Download Video · 1080p MP4</span>
+            </button>
+
+            <!-- Lightweight Preparation / Status Panel -->
+            <div
+              id="progress-container"
+              class="hidden mt-4 rounded-2xl border border-white/10 bg-[#080C10]/70 p-4"
+              aria-live="polite"
+            >
+              <div class="flex items-center justify-between gap-3 text-xs sm:text-sm">
+                <div class="flex items-center gap-2 min-w-0">
+                  <span id="progress-status" class="truncate font-medium text-slate-200">Preparing stream…</span>
+                  <span
+                    id="progress-error-code"
+                    class="hidden shrink-0 rounded-md border border-rose-500/35 bg-rose-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wide text-rose-300"
+                  ></span>
+                </div>
+                <span id="progress-percent" class="shrink-0 font-mono text-xs font-semibold text-emerald-300 tabular-nums">Preparing…</span>
+              </div>
+              <div
+                class="progress-track mt-2.5 h-2 w-full overflow-hidden rounded-full bg-white/[0.07]"
+                role="progressbar"
+                aria-valuemin="0"
+                aria-valuemax="100"
+                aria-valuenow="0"
+                id="progress-bar-role"
+              >
+                <div id="progress-fill" class="progress-fill h-full w-0 rounded-full"></div>
+              </div>
+              <div class="mt-2 flex items-center justify-between gap-2 text-[11px] font-mono text-slate-400">
+                <span id="progress-detail" class="truncate">Resolving usable stream…</span>
+                <span id="progress-format-tag" class="shrink-0 uppercase tracking-wider text-slate-500"></span>
+              </div>
+
+              <!-- Direct browser download link (shown when ready) -->
+              <div id="download-ready-actions" class="hidden mt-3 flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-white/[0.07]">
+                <span class="text-xs text-slate-400">Download handed off to your browser's Downloads manager.</span>
+                <a
+                  id="direct-download-link"
+                  href="#"
+                  download
+                  rel="noopener"
+                  class="inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-500/20 hover:text-emerald-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/70"
+                >
+                  <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 3v12" />
+                    <path d="m7 10 5 5 5-5" />
+                    <path d="M5 21h14" />
+                  </svg>
+                  <span>Download again</span>
+                </a>
+              </div>
+
+              <!-- Retry actions (shown on failure) -->
+              <div id="retry-actions" class="hidden mt-3 flex flex-wrap items-center gap-2 pt-3 border-t border-white/[0.07]">
+                <button
+                  id="retry-suggestion-btn"
+                  type="button"
+                  class="hidden inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-3.5 py-2 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/25 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/70"
+                >
+                  <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                    <path d="M3 3v5h5" />
+                  </svg>
+                  <span id="retry-suggestion-label">Retry with 720p MP4</span>
+                </button>
+                <button
+                  id="retry-same-btn"
+                  type="button"
+                  class="btn-secondary inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold text-slate-200 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70"
+                >
+                  <span>Retry</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Minimal Capability Strip (ultra-clean, no clutter) -->
+        <section class="mt-12 sm:mt-14 grid w-full max-w-3xl grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4" aria-label="Highlights">
+          <div class="glass-chip flex items-center gap-3 rounded-2xl px-4 py-3.5">
+            <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-400 border border-emerald-400/20">
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z" />
+              </svg>
+            </span>
+            <div>
+              <p class="text-xs font-semibold text-white">Fast &amp; Direct</p>
+              <p class="text-[11px] text-slate-400">No redirects or timers</p>
+            </div>
+          </div>
+
+          <div class="glass-chip flex items-center gap-3 rounded-2xl px-4 py-3.5">
+            <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-cyan-500/12 text-cyan-400 border border-cyan-400/20">
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect width="18" height="14" x="3" y="5" rx="2" />
+                <path d="m10 9 5 3-5 3z" />
+              </svg>
+            </span>
+            <div>
+              <p class="text-xs font-semibold text-white">Video &amp; Shorts</p>
+              <p class="text-[11px] text-slate-400">Up to 1080p MP4 &amp; MP3</p>
+            </div>
+          </div>
+
+          <div class="glass-chip flex items-center gap-3 rounded-2xl px-4 py-3.5">
+            <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-300 border border-emerald-400/20">
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                <path d="m9 12 2 2 4-4" />
+              </svg>
+            </span>
+            <div>
+              <p class="text-xs font-semibold text-white">100% Ad-Free</p>
+              <p class="text-[11px] text-slate-400">Private local interface</p>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Footer Disclaimer -->
+      <footer class="relative z-10 border-t border-white/[0.07] bg-[#080B0F]/60 backdrop-blur-md">
+        <div class="mx-auto flex max-w-5xl flex-col sm:flex-row items-center justify-between gap-2 px-4 sm:px-6 py-5 text-center sm:text-left">
+          <p class="text-xs text-slate-500 max-w-2xl leading-relaxed">
+            Disclaimer: MediaMint is for personal, educational, and authorized use only. Please respect copyright, creators' rights, and YouTube's Terms of Service—only download content you own or have permission to save.
+          </p>
+          <p class="shrink-0 text-[11px] font-medium text-slate-500">
+            <span class="text-slate-300">Media</span><span class="text-emerald-400">Mint</span>
+          </p>
+        </div>
+      </footer>
+    </main>
+
+    <!-- Toast Notifications Container -->
+    <div
+      id="toast-container"
+      class="pointer-events-none fixed inset-x-4 bottom-4 sm:inset-x-auto sm:right-5 sm:bottom-5 z-50 flex flex-col gap-2.5 sm:w-full sm:max-w-sm"
+      aria-label="Notifications"
+    ></div>
+  </body>
+</html>
