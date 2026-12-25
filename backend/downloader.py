@@ -743,8 +743,26 @@ def _pick_thumbnail(info: dict[str, Any]) -> str | None:
     return None
 
 
+DEFAULT_COOKIES_FILE = Path("/etc/secrets/cookies.txt")
+
+
+def _resolve_cookies_file() -> str | None:
+    """Return a valid yt-dlp cookies file path from env or Render secret default."""
+    env_path = os.getenv("MEDIAMINT_YTDLP_COOKIES_FILE", "").strip()
+    if env_path:
+        candidate = Path(env_path).expanduser()
+        if candidate.is_file():
+            return str(candidate)
+        logger.warning("MEDIAMINT_YTDLP_COOKIES_FILE does not exist or is not a file: %s", env_path)
+        return None
+
+    if DEFAULT_COOKIES_FILE.is_file():
+        return str(DEFAULT_COOKIES_FILE)
+    return None
+
+
 def _base_ydl_opts() -> dict[str, Any]:
-    return {
+    opts: dict[str, Any] = {
         "quiet": True,
         "no_warnings": True,
         "no_color": True,
@@ -754,6 +772,10 @@ def _base_ydl_opts() -> dict[str, Any]:
         "fragment_retries": 3,
         "extractor_args": {"youtube": {"player_client": ["android", "web", "tv"]}},
     }
+    cookies_file = _resolve_cookies_file()
+    if cookies_file:
+        opts["cookiefile"] = cookies_file
+    return opts
 
 
 def _extract_info_with_errors(canonical_url: str) -> dict[str, Any]:
