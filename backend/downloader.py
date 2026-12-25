@@ -752,6 +752,7 @@ def _base_ydl_opts() -> dict[str, Any]:
         "socket_timeout": 20,
         "retries": 3,
         "fragment_retries": 3,
+        "extractor_args": {"youtube": {"player_client": ["android", "web", "tv"]}},
     }
 
 
