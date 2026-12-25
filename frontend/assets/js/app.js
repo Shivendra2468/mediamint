@@ -1,13 +1,28 @@
 /**
  * MediaMint — Frontend Controller
- * Connects to the FastAPI backend at http://127.0.0.1:8000 for:
+ * Connects to the FastAPI backend (Render primary + optional configurable fallback APIs) for:
  *   1. URL validation & clipboard paste -> POST /api/info (with loading skeleton)
  *   2. Video/Audio tab & quality selection -> POST /api/download
- *   3. Polling GET /api/progress/{job_id} -> animated progress bar -> GET /api/file/{job_id}
- *   4. Clear handling of invalid links, missing ffmpeg, and network timeouts
+ *   3. Polling GET /api/progress/{job_id} -> browser-native GET /api/file/{job_id} download
+ *   4. Single-pass failover, retry suggestions, and copy-link guidance if cloud IPs are blocked
  */
 
 const API_BASE_URL = "https://mediamint-1jvw.onrender.com";
+
+// Optional fallback downloader API layer.
+// Set ENABLE_FALLBACK_APIS to false to use only API_BASE_URL.
+// Add compatible MediaMint-style backend URLs (exposing POST /api/info and POST /api/download)
+// below if you host backup instances or run a local fallback server. Each URL is tried at most
+// once when the primary endpoint fails with BOT_CHECK, HTTP 403, 429, 5xx, timeout, or network error.
+const ENABLE_FALLBACK_APIS = true;
+const FALLBACK_API_URLS = [
+  // "http://127.0.0.1:8000",
+  // "https://your-backup-mediamint.example.com",
+];
+
+const CLOUD_BLOCK_TITLE = "Free cloud IPs are blocked by YouTube";
+const CLOUD_BLOCK_MESSAGE =
+  "Free cloud IPs are currently blocked by YouTube's bot verification. Copy this link to use with a local MediaMint backend or another tool.";
 
 const INFO_TIMEOUT_MS = 25000;
 const DOWNLOAD_START_TIMEOUT_MS = 15000;
@@ -44,6 +59,8 @@ const state = {
   isDownloading: false,
   sizeMap: new Map(),
   availabilityMap: new Map(),
+  activeApiBaseUrl: API_BASE_URL,
+  lastRequestedUrl: "",
   fallbackMap: new Map(),
   lastSuggestedPresetId: null,
   pollTimer: null,
@@ -69,6 +86,11 @@ function cacheElements() {
   els.fetchIcon = document.getElementById("fetch-icon");
   els.fetchLabel = document.getElementById("fetch-label");
   els.inlineError = document.getElementById("inline-error");
+  els.fetchFallbackNotice = document.getElementById("fetch-fallback-notice");
+  els.fetchFallbackTitle = document.getElementById("fetch-fallback-title");
+  els.fetchFallbackMessage = document.getElementById("fetch-fallback-message");
+  els.fetchFallbackCopyBtn = document.getElementById("fetch-fallback-copy-btn");
+  els.fetchFallbackDismissBtn = document.getElementById("fetch-fallback-dismiss-btn");
 
   els.skeleton = document.getElementById("loading-skeleton");
   els.previewSection = document.getElementById("preview-section");
@@ -109,6 +131,7 @@ function cacheElements() {
   els.retrySuggestionBtn = document.getElementById("retry-suggestion-btn");
   els.retrySuggestionLabel = document.getElementById("retry-suggestion-label");
   els.retrySameBtn = document.getElementById("retry-same-btn");
+  els.copyLinkBtn = document.getElementById("copy-link-btn");
 
   els.toastContainer = document.getElementById("toast-container");
 }
@@ -879,8 +902,125 @@ function hideProgress() {
   els.readyActions.classList.add("hidden");
   els.retryActions.classList.add("hidden");
   els.retrySuggestionBtn.classList.add("hidden");
+  els.copyLinkBtn.classList.add("hidden");
   els.progressFill.classList.remove("is-indeterminate", "is-complete", "is-error");
   els.progressFill.style.width = "0%";
+}
+
+/* ---------- Fallback API Helpers ---------- */
+
+function normalizeBaseUrl(rawUrl) {
+  const trimmed = String(rawUrl || "").trim().replace(/\/+$/, "");
+  if (!/^https?:\/\//i.test(trimmed)) return null;
+  return trimmed;
+}
+
+function getCandidateApiUrls(preferredBase = API_BASE_URL) {
+  const seen = new Set();
+  const ordered = [];
+  const primary = normalizeBaseUrl(preferredBase);
+  if (primary) {
+    seen.add(primary);
+    ordered.push(primary);
+  }
+  if (ENABLE_FALLBACK_APIS && Array.isArray(FALLBACK_API_URLS)) {
+    const defaultPrimary = normalizeBaseUrl(API_BASE_URL);
+    if (defaultPrimary && !seen.has(defaultPrimary)) {
+      seen.add(defaultPrimary);
+      ordered.push(defaultPrimary);
+    }
+    for (const candidate of FALLBACK_API_URLS) {
+      const normalized = normalizeBaseUrl(candidate);
+      if (normalized && !seen.has(normalized)) {
+        seen.add(normalized);
+        ordered.push(normalized);
+      }
+    }
+  }
+  return ordered;
+}
+
+function resolveApiUrl(urlOrPath, baseUrl = state.activeApiBaseUrl || API_BASE_URL) {
+  const target = String(urlOrPath || "");
+  if (/^https?:\/\//i.test(target)) return target;
+  const cleanBase = normalizeBaseUrl(baseUrl) || normalizeBaseUrl(API_BASE_URL) || "";
+  return `${cleanBase}${target.startsWith("/") ? "" : "/"}${target}`;
+}
+
+function shouldTryFallback(status, errorCode, isNetworkError = false) {
+  if (isNetworkError) return true;
+  if (errorCode === "BOT_CHECK") return true;
+  if (errorCode === "INVALID_URL" || errorCode === "INVALID_OPTION") return false;
+  if (errorCode === "FORMAT_UNAVAILABLE" || errorCode === "VIDEO_UNAVAILABLE") return false;
+  return [403, 429, 500, 502, 503, 504].includes(status);
+}
+
+function isBotOrCloudBlock(status, errorCode, message) {
+  if (errorCode === "BOT_CHECK" || status === 403) return true;
+  return /not a bot|bot verification|sign in to confirm|captcha|cloud ip/i.test(
+    String(message || "")
+  );
+}
+
+function normalizeInfoPayload(data, canonicalUrl, fallbackIsShort) {
+  const thumbnail =
+    data?.thumbnail ||
+    (Array.isArray(data?.thumbnails) && data.thumbnails[0]?.url) ||
+    "";
+  return {
+    ...data,
+    url: data?.url || canonicalUrl,
+    title: data?.title || "Untitled Video",
+    channel: data?.channel || data?.uploader || data?.author || "Unknown Channel",
+    thumbnail,
+    is_short: Boolean(data?.is_short ?? fallbackIsShort),
+    formats: Array.isArray(data?.formats) ? data.formats : [],
+  };
+}
+
+function showFetchFallbackNotice(title, message) {
+  els.fetchFallbackTitle.textContent = title;
+  els.fetchFallbackMessage.textContent = message;
+  els.fetchFallbackNotice.classList.remove("hidden");
+}
+
+function hideFetchFallbackNotice() {
+  els.fetchFallbackNotice.classList.add("hidden");
+}
+
+async function copyCurrentLink() {
+  const link = (
+    state.media?.url ||
+    state.lastRequestedUrl ||
+    els.urlInput.value ||
+    ""
+  ).trim();
+  if (!link) {
+    showToast("Paste a YouTube link first.", "warning", 3000);
+    return;
+  }
+
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      await navigator.clipboard.writeText(link);
+    } else {
+      const textarea = document.createElement("textarea");
+      textarea.value = link;
+      textarea.setAttribute("readonly", "");
+      textarea.style.position = "fixed";
+      textarea.style.opacity = "0";
+      document.body.appendChild(textarea);
+      textarea.select();
+      const copied = document.execCommand("copy");
+      textarea.remove();
+      if (!copied) throw new Error("Copy failed");
+    }
+    showToast("Link copied — paste it into a local MediaMint server or another tool.", "success", 3800);
+  } catch {
+    showToast("Could not copy automatically. Select and copy the URL from the input box.", "warning", 4200);
+    els.urlInput.focus();
+    els.urlInput.select();
+  }
 }
 
 /* ---------- Loading States ---------- */
@@ -913,8 +1053,8 @@ function setDownloading(active) {
 
 /* ---------- Browser-Native File Download Trigger ---------- */
 
-function triggerFileDownload(fileUrl, filename) {
-  const absoluteUrl = /^https?:\/\//i.test(fileUrl) ? fileUrl : `${API_BASE_URL}${fileUrl}`;
+function triggerFileDownload(fileUrl, filename, baseUrl = state.activeApiBaseUrl) {
+  const absoluteUrl = resolveApiUrl(fileUrl, baseUrl);
   const link = document.createElement("a");
   link.href = absoluteUrl;
   if (filename) link.download = filename;
@@ -925,7 +1065,13 @@ function triggerFileDownload(fileUrl, filename) {
   link.remove();
 }
 
-function showDownloadFailure(failedPresetId, classified, formatTag, suggestedQuality) {
+function showDownloadFailure(
+  failedPresetId,
+  classified,
+  formatTag,
+  suggestedQuality,
+  showCopyLink = false
+) {
   const suggestedPreset = pickSuggestedPreset(failedPresetId, suggestedQuality);
   setProgress({
     percent: 100,
@@ -940,6 +1086,7 @@ function showDownloadFailure(failedPresetId, classified, formatTag, suggestedQua
     showRetry: true,
     suggestedPreset,
   });
+  els.copyLinkBtn.classList.toggle("hidden", !showCopyLink);
   showToast(
     suggestedPreset
       ? `${classified.message} Try ${suggestedPreset.quality} ${suggestedPreset.ext}.`
@@ -964,64 +1111,157 @@ async function handleFetch(event) {
   }
 
   setInlineError("");
+  hideFetchFallbackNotice();
+  state.lastRequestedUrl = check.url;
   els.urlInput.value = check.url;
   toggleClearButton();
   resetPreview();
   setFetching(true);
 
-  try {
-    const response = await fetchWithTimeout(
-      `${API_BASE_URL}/api/info`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: check.url }),
-      },
-      INFO_TIMEOUT_MS
-    );
+  const candidates = getCandidateApiUrls(API_BASE_URL);
+  let sawCloudBlock = false;
+  let lastClassified = null;
+  let lastStatus = 0;
 
-    if (!response.ok) {
-      const errPayload = await extractErrorPayload(
-        response,
-        `Could not fetch video info (HTTP ${response.status}).`
-      );
-      const classified = classifyApiError(
-        response.status,
-        errPayload.detail,
-        errPayload.detail,
-        errPayload.errorCode
-      );
-      if (response.status === 400 || response.status === 422) {
-        setInlineError(classified.message);
+  try {
+    for (let idx = 0; idx < candidates.length; idx += 1) {
+      const baseUrl = candidates[idx];
+      if (idx > 0) {
+        els.fetchLabel.textContent = "Trying backup…";
       }
-      showToast(classified.message, classified.toastType, 5500);
+
+      try {
+        const response = await fetchWithTimeout(
+          `${baseUrl}/api/info`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ url: check.url }),
+          },
+          INFO_TIMEOUT_MS
+        );
+
+        if (!response.ok) {
+          const errPayload = await extractErrorPayload(
+            response,
+            `Could not fetch video info (HTTP ${response.status}).`
+          );
+          const classified = classifyApiError(
+            response.status,
+            errPayload.detail,
+            errPayload.detail,
+            errPayload.errorCode
+          );
+          lastClassified = classified;
+          lastStatus = response.status;
+          if (isBotOrCloudBlock(response.status, classified.errorCode, classified.message)) {
+            sawCloudBlock = true;
+          }
+
+          if (
+            idx < candidates.length - 1 &&
+            shouldTryFallback(response.status, classified.errorCode, false)
+          ) {
+            continue;
+          }
+          break;
+        }
+
+        const rawData = await response.json();
+        state.activeApiBaseUrl = baseUrl;
+        renderPreview(normalizeInfoPayload(rawData, check.url, check.isShort), check.isShort);
+        showToast(
+          idx > 0
+            ? "Preview loaded via backup server. Pick a format to download."
+            : "Preview loaded. Pick a format to download.",
+          "success",
+          3200
+        );
+        return;
+      } catch (error) {
+        const netErr = classifyNetworkError(error);
+        lastStatus = 0;
+        lastClassified = {
+          statusLabel: netErr.statusLabel,
+          errorCode: error?.name === "AbortError" ? "NETWORK_TIMEOUT" : "NETWORK_ERROR",
+          message: netErr.message,
+          toastType: "error",
+        };
+        if (idx < candidates.length - 1 && shouldTryFallback(0, lastClassified.errorCode, true)) {
+          continue;
+        }
+        break;
+      }
+    }
+
+    // All eligible endpoints failed (tried once each, no retry loop).
+    if (sawCloudBlock) {
+      showFetchFallbackNotice(CLOUD_BLOCK_TITLE, CLOUD_BLOCK_MESSAGE);
+      showToast(CLOUD_BLOCK_MESSAGE, "warning", 6500);
       return;
     }
 
-    const data = await response.json();
-    renderPreview({ ...data, url: data.url || check.url }, check.isShort);
-    showToast("Preview loaded. Pick a format to download.", "success", 3000);
-  } catch (error) {
-    const netErr = classifyNetworkError(error);
-    showToast(netErr.message, "error", 6000);
+    const finalErr = lastClassified || {
+      statusLabel: "Request failed",
+      errorCode: "EXTRACTION_FAILED",
+      message: "Could not fetch video info from any configured endpoint.",
+      toastType: "error",
+    };
+
+    if (lastStatus === 400 || lastStatus === 422) {
+      setInlineError(finalErr.message);
+      showToast(finalErr.message, finalErr.toastType, 5500);
+    } else {
+      showFetchFallbackNotice(
+        finalErr.statusLabel,
+        `${finalErr.message} You can copy the link to use with a local MediaMint backend or another tool.`
+      );
+      showToast(finalErr.message, finalErr.toastType, 6000);
+    }
   } finally {
     setFetching(false);
   }
 }
 
-function scheduleNextPoll(jobId, progressUrl, mediaType, presetId, formatTag, token) {
+function scheduleNextPoll(
+  jobId,
+  progressUrl,
+  mediaType,
+  presetId,
+  formatTag,
+  token,
+  activeBaseUrl,
+  remainingFallbacks
+) {
   state.pollTimer = window.setTimeout(
-    () => pollJobProgress(jobId, progressUrl, mediaType, presetId, formatTag, token),
+    () =>
+      pollJobProgress(
+        jobId,
+        progressUrl,
+        mediaType,
+        presetId,
+        formatTag,
+        token,
+        activeBaseUrl,
+        remainingFallbacks
+      ),
     POLL_INTERVAL_MS
   );
 }
 
-async function pollJobProgress(jobId, progressUrl, mediaType, presetId, formatTag, token) {
+async function pollJobProgress(
+  jobId,
+  progressUrl,
+  mediaType,
+  presetId,
+  formatTag,
+  token,
+  activeBaseUrl,
+  remainingFallbacks
+) {
   if (token !== state.pollToken) return;
 
-  const endpoint = /^https?:\/\//i.test(progressUrl)
-    ? progressUrl
-    : `${API_BASE_URL}${progressUrl}`;
+  const endpoint = resolveApiUrl(progressUrl, activeBaseUrl);
 
   try {
     const response = await fetchWithTimeout(endpoint, { method: "GET" }, PROGRESS_TIMEOUT_MS);
@@ -1038,7 +1278,21 @@ async function pollJobProgress(jobId, progressUrl, mediaType, presetId, formatTa
         errPayload.detail,
         errPayload.errorCode
       );
-      showDownloadFailure(presetId, classified, formatTag, errPayload.suggestedQuality);
+      const cloudBlocked = isBotOrCloudBlock(
+        response.status,
+        classified.errorCode,
+        classified.message
+      );
+      if (cloudBlocked) {
+        classified.message = CLOUD_BLOCK_MESSAGE;
+      }
+      showDownloadFailure(
+        presetId,
+        classified,
+        formatTag,
+        errPayload.suggestedQuality,
+        cloudBlocked
+      );
       stopPolling();
       setDownloading(false);
       return;
@@ -1059,7 +1313,16 @@ async function pollJobProgress(jobId, progressUrl, mediaType, presetId, formatTa
         badgeText: "Preparing…",
         formatTag,
       });
-      scheduleNextPoll(jobId, progressUrl, mediaType, presetId, formatTag, token);
+      scheduleNextPoll(
+        jobId,
+        progressUrl,
+        mediaType,
+        presetId,
+        formatTag,
+        token,
+        activeBaseUrl,
+        remainingFallbacks
+      );
       return;
     }
 
@@ -1071,7 +1334,16 @@ async function pollJobProgress(jobId, progressUrl, mediaType, presetId, formatTa
         badgeText: "Preparing…",
         formatTag,
       });
-      scheduleNextPoll(jobId, progressUrl, mediaType, presetId, formatTag, token);
+      scheduleNextPoll(
+        jobId,
+        progressUrl,
+        mediaType,
+        presetId,
+        formatTag,
+        token,
+        activeBaseUrl,
+        remainingFallbacks
+      );
       return;
     }
 
@@ -1083,12 +1355,21 @@ async function pollJobProgress(jobId, progressUrl, mediaType, presetId, formatTa
         badgeText: "Finalizing…",
         formatTag,
       });
-      scheduleNextPoll(jobId, progressUrl, mediaType, presetId, formatTag, token);
+      scheduleNextPoll(
+        jobId,
+        progressUrl,
+        mediaType,
+        presetId,
+        formatTag,
+        token,
+        activeBaseUrl,
+        remainingFallbacks
+      );
       return;
     }
 
     if (status === "completed") {
-      const fileUrl = progress.download_url || `/api/file/${jobId}`;
+      const fileUrl = resolveApiUrl(progress.download_url || `/api/file/${jobId}`, activeBaseUrl);
       const filename = progress.filename || `MediaMint.${mediaType === "audio" ? "mp3" : "mp4"}`;
       const sizeText = formatBytes(progress.content_length || progress.total_bytes);
       setProgress({
@@ -1103,7 +1384,7 @@ async function pollJobProgress(jobId, progressUrl, mediaType, presetId, formatTa
       });
       stopPolling();
       setDownloading(false);
-      triggerFileDownload(fileUrl, filename);
+      triggerFileDownload(fileUrl, filename, activeBaseUrl);
       showToast(`Download started: ${filename}`, "success", 4500);
       return;
     }
@@ -1115,13 +1396,41 @@ async function pollJobProgress(jobId, progressUrl, mediaType, presetId, formatTa
         "Download failed.",
         progress.error_code || null
       );
-      showDownloadFailure(presetId, classified, formatTag, progress.suggested_quality || null);
+      const cloudBlocked = isBotOrCloudBlock(500, classified.errorCode, classified.message);
+
+      // Fail over cleanly to the next configured endpoint once on BOT_CHECK / 403.
+      if (cloudBlocked && remainingFallbacks.length > 0) {
+        const preset = getAllPresets().find((p) => p.id === presetId) || getSelectedPreset();
+        await attemptDownloadOnCandidates(remainingFallbacks, preset, mediaType, formatTag, token, true);
+        return;
+      }
+
+      if (cloudBlocked) {
+        classified.statusLabel = CLOUD_BLOCK_TITLE;
+        classified.message = CLOUD_BLOCK_MESSAGE;
+      }
+      showDownloadFailure(
+        presetId,
+        classified,
+        formatTag,
+        progress.suggested_quality || null,
+        cloudBlocked
+      );
       stopPolling();
       setDownloading(false);
       return;
     }
 
-    scheduleNextPoll(jobId, progressUrl, mediaType, presetId, formatTag, token);
+    scheduleNextPoll(
+      jobId,
+      progressUrl,
+      mediaType,
+      presetId,
+      formatTag,
+      token,
+      activeBaseUrl,
+      remainingFallbacks
+    );
   } catch (error) {
     if (token !== state.pollToken) return;
     state.consecutivePollErrors += 1;
@@ -1134,7 +1443,16 @@ async function pollJobProgress(jobId, progressUrl, mediaType, presetId, formatTa
         badgeText: "Retrying…",
         formatTag,
       });
-      scheduleNextPoll(jobId, progressUrl, mediaType, presetId, formatTag, token);
+      scheduleNextPoll(
+        jobId,
+        progressUrl,
+        mediaType,
+        presetId,
+        formatTag,
+        token,
+        activeBaseUrl,
+        remainingFallbacks
+      );
       return;
     }
 
@@ -1148,11 +1466,175 @@ async function pollJobProgress(jobId, progressUrl, mediaType, presetId, formatTa
         toastType: "error",
       },
       formatTag,
-      null
+      null,
+      true
     );
     stopPolling();
     setDownloading(false);
   }
+}
+
+async function attemptDownloadOnCandidates(
+  candidates,
+  preset,
+  mediaType,
+  formatTag,
+  requestToken,
+  priorCloudBlock = false
+) {
+  let sawCloudBlock = priorCloudBlock;
+  let lastClassified = null;
+  let lastSuggestedQuality = null;
+
+  for (let idx = 0; idx < candidates.length; idx += 1) {
+    if (requestToken !== state.pollToken) return;
+    const baseUrl = candidates[idx];
+    const remainingFallbacks = candidates.slice(idx + 1);
+
+    if (idx > 0 || priorCloudBlock) {
+      setProgress({
+        status: "Trying backup server…",
+        detail: `Primary blocked or unavailable — requesting ${formatTag} via fallback…`,
+        mode: "indeterminate",
+        badgeText: "Fallback…",
+        formatTag,
+      });
+    }
+
+    try {
+      const response = await fetchWithTimeout(
+        `${baseUrl}/api/download`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            url: state.media.url,
+            type: mediaType,
+            quality: preset.quality,
+          }),
+        },
+        DOWNLOAD_START_TIMEOUT_MS
+      );
+
+      if (requestToken !== state.pollToken) return;
+
+      if (!response.ok) {
+        const errPayload = await extractErrorPayload(
+          response,
+          `Download failed (HTTP ${response.status}).`
+        );
+        const classified = classifyApiError(
+          response.status,
+          errPayload.detail,
+          errPayload.detail,
+          errPayload.errorCode
+        );
+        lastClassified = classified;
+        lastSuggestedQuality = errPayload.suggestedQuality;
+        if (isBotOrCloudBlock(response.status, classified.errorCode, classified.message)) {
+          sawCloudBlock = true;
+        }
+        if (
+          remainingFallbacks.length > 0 &&
+          shouldTryFallback(response.status, classified.errorCode, false)
+        ) {
+          continue;
+        }
+        break;
+      }
+
+      const payload = await response.json();
+      if (requestToken !== state.pollToken) return;
+
+      state.activeApiBaseUrl = baseUrl;
+
+      // Support async MediaMint job responses AND direct-URL fallback responses.
+      if (payload?.job_id) {
+        const progressUrl = payload.progress_url || `/api/progress/${payload.job_id}`;
+        scheduleNextPoll(
+          payload.job_id,
+          progressUrl,
+          mediaType,
+          preset.id,
+          formatTag,
+          requestToken,
+          baseUrl,
+          remainingFallbacks
+        );
+        return;
+      }
+
+      const directHref = payload?.download_url || payload?.file_url || payload?.url;
+      if (typeof directHref === "string" && directHref.trim()) {
+        const fileUrl = resolveApiUrl(directHref.trim(), baseUrl);
+        const filename = payload.filename || `MediaMint.${mediaType === "audio" ? "mp3" : "mp4"}`;
+        setProgress({
+          percent: 100,
+          status: "Download started",
+          detail: filename,
+          mode: "complete",
+          badgeText: "Started",
+          formatTag,
+          downloadUrl: fileUrl,
+          filename,
+        });
+        setDownloading(false);
+        triggerFileDownload(fileUrl, filename, baseUrl);
+        showToast(`Download started: ${filename}`, "success", 4500);
+        return;
+      }
+
+      throw new Error("Server did not return a download job ID or file URL.");
+    } catch (error) {
+      if (requestToken !== state.pollToken) return;
+      const isNetwork = error?.name === "AbortError" || error instanceof TypeError;
+      lastClassified = isNetwork
+        ? {
+            statusLabel: classifyNetworkError(error).statusLabel,
+            errorCode: error?.name === "AbortError" ? "NETWORK_TIMEOUT" : "NETWORK_ERROR",
+            message: classifyNetworkError(error).message,
+            toastType: "error",
+          }
+        : {
+            statusLabel: "Download error",
+            errorCode: "EXTRACTION_FAILED",
+            message: error?.message || "Could not start download.",
+            toastType: "error",
+          };
+      if (remainingFallbacks.length > 0 && shouldTryFallback(0, lastClassified.errorCode, isNetwork)) {
+        continue;
+      }
+      break;
+    }
+  }
+
+  if (sawCloudBlock) {
+    showDownloadFailure(
+      preset.id,
+      {
+        statusLabel: CLOUD_BLOCK_TITLE,
+        errorCode: "BOT_CHECK",
+        message: CLOUD_BLOCK_MESSAGE,
+        toastType: "warning",
+      },
+      formatTag,
+      lastSuggestedQuality,
+      true
+    );
+  } else {
+    const finalErr = lastClassified || {
+      statusLabel: "Download failed",
+      errorCode: "EXTRACTION_FAILED",
+      message: "Could not start download from any configured endpoint.",
+      toastType: "error",
+    };
+    const showCopy =
+      finalErr.errorCode === "NETWORK_ERROR" ||
+      finalErr.errorCode === "NETWORK_TIMEOUT" ||
+      finalErr.errorCode === "BOT_CHECK";
+    showDownloadFailure(preset.id, finalErr, formatTag, lastSuggestedQuality, showCopy);
+  }
+  setDownloading(false);
 }
 
 async function handleDownload() {
@@ -1189,67 +1671,8 @@ async function handleDownload() {
     formatTag,
   });
 
-  try {
-    const response = await fetchWithTimeout(
-      `${API_BASE_URL}/api/download`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          url: state.media.url,
-          type: mediaType,
-          quality: preset.quality,
-        }),
-      },
-      DOWNLOAD_START_TIMEOUT_MS
-    );
-
-    if (requestToken !== state.pollToken) return;
-
-    if (!response.ok) {
-      const errPayload = await extractErrorPayload(
-        response,
-        `Download failed (HTTP ${response.status}).`
-      );
-      const classified = classifyApiError(
-        response.status,
-        errPayload.detail,
-        errPayload.detail,
-        errPayload.errorCode
-      );
-      showDownloadFailure(preset.id, classified, formatTag, errPayload.suggestedQuality);
-      setDownloading(false);
-      return;
-    }
-
-    const payload = await response.json();
-    if (requestToken !== state.pollToken) return;
-    if (!payload?.job_id) {
-      throw new Error("Server did not return a download job ID.");
-    }
-
-    const progressUrl = payload.progress_url || `/api/progress/${payload.job_id}`;
-    scheduleNextPoll(payload.job_id, progressUrl, mediaType, preset.id, formatTag, requestToken);
-  } catch (error) {
-    if (requestToken !== state.pollToken) return;
-    const isNetwork = error?.name === "AbortError" || error instanceof TypeError;
-    const errInfo = isNetwork
-      ? {
-          statusLabel: classifyNetworkError(error).statusLabel,
-          errorCode: error?.name === "AbortError" ? "NETWORK_TIMEOUT" : "NETWORK_ERROR",
-          message: classifyNetworkError(error).message,
-          toastType: "error",
-        }
-      : {
-          statusLabel: "Download error",
-          errorCode: "EXTRACTION_FAILED",
-          message: error?.message || "Could not start download.",
-          toastType: "error",
-        };
-
-    showDownloadFailure(preset.id, errInfo, formatTag, null);
-    setDownloading(false);
-  }
+  const candidates = getCandidateApiUrls(state.activeApiBaseUrl || API_BASE_URL);
+  await attemptDownloadOnCandidates(candidates, preset, mediaType, formatTag, requestToken, false);
 }
 
 function handleRetrySuggested() {
@@ -1342,6 +1765,9 @@ function bindEvents() {
   els.downloadBtn.addEventListener("click", handleDownload);
   els.retrySuggestionBtn.addEventListener("click", handleRetrySuggested);
   els.retrySameBtn.addEventListener("click", handleDownload);
+  els.copyLinkBtn.addEventListener("click", copyCurrentLink);
+  els.fetchFallbackCopyBtn.addEventListener("click", copyCurrentLink);
+  els.fetchFallbackDismissBtn.addEventListener("click", hideFetchFallbackNotice);
   window.addEventListener("beforeunload", stopPolling);
 }
 
